@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKYFALL — gravity flips every 45 seconds</title>
+<style>
+  :root {
+    --sky-top: #150d2e;
+    --sky-mid: #3a1b4e;
+    --sky-low: #73315a;
+    --sun: #ffb347;
+    --sun-deep: #ff7a3d;
+    --turf: #5f8f4a;
+    --dirt: #7a4f34;
+    --stone: #5c5a6e;
+    --timber: #6b4a33;
+    --leaves: #47603a;
+    --sand: #c9a76a;
+    --glass: #9ad7d8;
+    --crystal: #ffd166;
+    --shadow: #2b2a4a;
+    --ink: #f4ecdf;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--sky-top); color: var(--ink);
+    font-family: var(--font);
+    user-select: none; -webkit-user-select: none;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 45%, rgba(12,7,26,0.55) 100%);
+  }
+  #edge {
+    position: absolute; inset: 0; opacity: 0;
+    box-shadow: inset 0 0 90px 18px rgba(255,122,61,0.75), inset 0 0 24px 4px rgba(255,209,102,0.5);
+    transition: opacity 0.2s linear;
+  }
+  #edge.hot { opacity: 0.55; }
+  #edge.blink { animation: edgePulse 0.6s ease-in-out infinite alternate; }
+  @keyframes edgePulse { from { opacity: 0.18; } to { opacity: 0.72; } }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
+    transform: translate(-50%, -50%);
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(244,236,223,0.85);
+    box-shadow: 0 0 4px rgba(21,13,46,0.9);
+  }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+  #crosshair.hit { transform: translate(-50%, -50%) scale(1.35); }
+
+  #hud { position: absolute; inset: 0; }
+  .panel {
+    position: absolute; top: 18px;
+    background: linear-gradient(180deg, rgba(21,13,46,0.72), rgba(21,13,46,0.42));
+    border: 1px solid rgba(244,236,223,0.16);
+    border-radius: 12px;
+    padding: 12px 16px 11px;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 8px 30px rgba(8,4,18,0.45);
+  }
+  .panel .label { font-size: 10px; letter-spacing: 0.24em; color: var(--sand); opacity: 0.9; }
+  .panel .big { font-size: 30px; font-weight: 800; line-height: 1.05; letter-spacing: 0.02em; }
+  .panel .dim { font-size: 18px; font-weight: 600; color: rgba(244,236,223,0.5); }
+  .panel .sub { font-size: 11px; letter-spacing: 0.1em; color: rgba(244,236,223,0.68); margin-top: 3px; }
+  #shardPanel { left: 18px; min-width: 168px; }
+  #scorePanel { right: 18px; text-align: right; min-width: 168px; }
+  #flipPanel {
+    left: 50%; top: 14px; transform: translateX(-50%);
+    width: 132px; text-align: center; padding: 10px 12px 9px;
+  }
+  #ring { width: 76px; height: 76px; display: block; margin: 0 auto; }
+  #ring .track { fill: none; stroke: rgba(154,215,216,0.18); stroke-width: 6; }
+  #ring .arc {
+    fill: none; stroke: var(--crystal); stroke-width: 6; stroke-linecap: round;
+    transition: stroke 0.2s linear;
+  }
+  #ring.warn .arc { stroke: var(--sun-deep); }
+  #ring.flash { animation: ringPulse 0.5s ease-in-out infinite alternate; }
+  @keyframes ringPulse { from { filter: drop-shadow(0 0 2px rgba(255,122,61,0.4)); } to { filter: drop-shadow(0 0 12px rgba(255,122,61,0.95)); } }
+  .ringText {
+    position: absolute; left: 0; right: 0; top: 32px;
+    font-weight: 800; font-size: 22px; line-height: 1;
+  }
+  .ringText small { display: block; font-size: 8px; letter-spacing: 0.22em; font-weight: 700; color: var(--sand); margin-top: 3px; }
+  #flipPanel .sub { position: absolute; left: 0; right: 0; bottom: -20px; }
+
+  #pips { display: flex; gap: 4px; margin: 6px 0 1px; }
+  #pips i {
+    width: 13px; height: 13px; display: block; transform: rotate(45deg);
+    background: rgba(154,215,216,0.16); border: 1px solid rgba(154,215,216,0.35);
+  }
+  #pips i.on { background: var(--crystal); border-color: var(--crystal); box-shadow: 0 0 8px rgba(255,209,102,0.8); }
+  #hearts { font-size: 19px; letter-spacing: 3px; color: var(--sun-deep); text-shadow: 0 0 8px rgba(255,122,61,0.5); }
+  #hearts .gone { color: rgba(244,236,223,0.18); text-shadow: none; }
+
+  #hotbar {
+    position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+    display: flex; gap: 8px;
+  }
+  .slot {
+    width: 74px; height: 62px; border-radius: 10px; position: relative;
+    background: rgba(21,13,46,0.66); border: 1px solid rgba(244,236,223,0.15);
+    padding: 6px; text-align: center; transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .slot.sel { border-color: var(--crystal); transform: translateY(-4px); box-shadow: 0 0 16px rgba(255,209,102,0.35); }
+  .slot .swatch { width: 22px; height: 22px; margin: 0 auto 3px; border-radius: 4px; box-shadow: inset 0 -6px 0 rgba(0,0,0,0.25); }
+  .slot .sname { font-size: 9px; letter-spacing: 0.1em; color: var(--ink); opacity: 0.9; }
+  .slot .scount { position: absolute; right: 7px; bottom: 4px; font-size: 11px; font-weight: 700; color: var(--sand); }
+  .slot .snum { position: absolute; left: 7px; bottom: 4px; font-size: 9px; color: rgba(244,236,223,0.45); }
+  .slot.empty .swatch { opacity: 0.3; }
+
+  #toast {
+    position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%);
+    font-size: 14px; font-weight: 700; letter-spacing: 0.16em;
+    color: var(--crystal); text-shadow: 0 0 10px rgba(255,209,102,0.6), 0 2px 3px rgba(0,0,0,0.8);
+    opacity: 0; transition: opacity 0.25s ease;
+  }
+  #toast.on { opacity: 1; }
+
+  #banner {
+    position: absolute; left: 0; right: 0; top: 30%; text-align: center;
+    opacity: 0; transform: scale(0.94); transition: opacity 0.25s ease, transform 0.25s ease;
+  }
+  #banner.on { opacity: 1; transform: scale(1); }
+  #banner .bannerMain {
+    font-size: 58px; font-weight: 900; letter-spacing: 0.14em;
+    color: var(--crystal);
+    text-shadow: 0 0 24px rgba(255,179,71,0.85), 0 4px 0 rgba(43,26,60,0.9), 0 0 60px rgba(255,122,61,0.5);
+  }
+  #banner .bannerSub { font-size: 14px; letter-spacing: 0.34em; color: var(--ink); opacity: 0.85; margin-top: 6px; }
+  #banner.flip .bannerMain { color: #ffe6a3; }
+
+  #lockHint {
+    position: absolute; left: 50%; top: 58%; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 0.3em; color: rgba(244,236,223,0.75);
+    opacity: 0; transition: opacity 0.2s ease;
+  }
+  #lockHint.on { opacity: 1; }
+
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 0; transition: opacity 0.35s ease;
+  }
+  .overlay.on { opacity: 1; }
+  #title .sheet {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(115,49,90,0.16), rgba(21,13,46,0.62) 70%),
+      linear-gradient(180deg, rgba(21,13,46,0.38), rgba(21,13,46,0.12) 45%, rgba(21,13,46,0.78));
+  }
+  #title .inner, #end .inner {
+    position: relative; text-align: center; max-width: 880px; padding: 28px 34px;
+  }
+  .logo {
+    font-size: 104px; font-weight: 900; letter-spacing: 0.2em; margin: 0 0 4px;
+    background: linear-gradient(180deg, #ffe6a3 0%, #ffb347 46%, #ff7a3d 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 0 rgba(43,26,60,0.85)) drop-shadow(0 0 34px rgba(255,122,61,0.55));
+  }
+  .tagline { font-size: 17px; letter-spacing: 0.08em; color: var(--ink); opacity: 0.92; margin: 6px 0 14px; }
+  .tagline b { color: var(--crystal); font-weight: 700; }
+  .twistChip {
+    display: inline-block; padding: 7px 16px; margin-bottom: 22px;
+    border: 1px solid rgba(255,209,102,0.55); border-radius: 999px;
+    background: rgba(255,209,102,0.1);
+    font-size: 11px; font-weight: 800; letter-spacing: 0.26em; color: var(--crystal);
+  }
+  .legend {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 26px;
+    max-width: 660px; margin: 0 auto 22px; font-size: 12px; letter-spacing: 0.05em;
+    color: rgba(244,236,223,0.82); text-align: left;
+  }
+  .legend span b {
+    display: inline-block; min-width: 74px; color: var(--sand); font-weight: 800;
+    font-size: 10px; letter-spacing: 0.16em;
+  }
+  .goal { font-size: 13px; color: rgba(244,236,223,0.75); margin-bottom: 18px; letter-spacing: 0.04em; }
+  .goal b { color: var(--crystal); }
+  .cta {
+    display: inline-block; padding: 13px 34px; border-radius: 999px;
+    background: linear-gradient(180deg, #ffc56a, #ff8a3d);
+    color: #2b1a3c; font-weight: 900; font-size: 14px; letter-spacing: 0.26em;
+    box-shadow: 0 8px 30px rgba(255,122,61,0.45);
+  }
+  .hintline { margin-top: 14px; font-size: 10px; letter-spacing: 0.28em; color: rgba(244,236,223,0.55); }
+
+  #end .sheet {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 50% 45%, rgba(21,13,46,0.55), rgba(13,8,26,0.9) 70%);
+  }
+  #end .kicker { font-size: 11px; letter-spacing: 0.4em; color: var(--sand); margin-bottom: 10px; }
+  #end h2 {
+    font-size: 58px; margin: 0 0 8px; letter-spacing: 0.12em; font-weight: 900;
+    color: var(--crystal); text-shadow: 0 0 30px rgba(255,179,71,0.55);
+  }
+  #end.lose h2 { color: var(--sun-deep); text-shadow: 0 0 30px rgba(255,122,61,0.5); }
+  #end .scorebig { font-size: 40px; font-weight: 900; letter-spacing: 0.06em; }
+  #end .scorebig small { font-size: 12px; letter-spacing: 0.3em; color: var(--sand); display: block; font-weight: 700; margin-bottom: 4px; }
+  #end .breakdown { display: flex; gap: 30px; justify-content: center; margin: 18px 0 26px; font-size: 12px; letter-spacing: 0.08em; color: rgba(244,236,223,0.78); }
+  #end .breakdown b { display: block; font-size: 20px; color: var(--ink); margin-bottom: 2px; }
+  #end .restart { font-size: 12px; letter-spacing: 0.3em; color: rgba(244,236,223,0.7); }
+  #end .restart b { color: var(--crystal); }
+
+  /* Screenshot scenes are staged and captured in a few frames, so fades are off there. */
+  html.shotmode .overlay,
+  html.shotmode #banner,
+  html.shotmode #toast,
+  html.shotmode #hud,
+  html.shotmode #hotbar,
+  html.shotmode #crosshair,
+  html.shotmode #lockHint { transition: none; }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Skyfall: two floating voxel islands whose gravity flips every 45 seconds"></canvas>
+
+<div id="ui">
+  <div id="vignette"></div>
+  <div id="edge"></div>
+  <div id="crosshair"></div>
+
+  <header id="hud">
+    <div class="panel" id="shardPanel">
+      <div class="label">SUNSHARDS DELIVERED</div>
+      <div class="big"><span id="delivered">0</span><span class="dim"> / 6</span></div>
+      <div id="pips"></div>
+      <div class="sub" id="carried">hands empty</div>
+    </div>
+
+    <div class="panel" id="flipPanel">
+      <svg id="ring" viewBox="0 0 76 76">
+        <circle class="track" cx="38" cy="38" r="30"></circle>
+        <circle class="arc" id="arc" cx="38" cy="38" r="30" transform="rotate(-90 38 38)"></circle>
+      </svg>
+      <div class="ringText"><span id="flipSeconds">45</span><small>FLIP IN</small></div>
+      <div class="sub" id="flipCount">GRAVITY DOWN</div>
+    </div>
+
+    <div class="panel" id="scorePanel">
+      <div class="label">SCORE</div>
+      <div class="big" id="score">0000</div>
+      <div id="hearts"></div>
+      <div class="sub" id="flipTotal">FLIPS 0</div>
+    </div>
+  </header>
+
+  <div id="hotbar"></div>
+  <div id="toast"></div>
+  <div id="banner"><div class="bannerMain"></div><div class="bannerSub"></div></div>
+  <div id="lockHint">CLICK TO LOOK AROUND</div>
+
+  <section id="title" class="overlay on">
+    <div class="sheet"></div>
+    <div class="inner">
+      <h1 class="logo">SKYFALL</h1>
+      <p class="tagline">Two floating islands, one over the other. <b>Gravity reverses every 45 seconds.</b></p>
+      <div class="twistChip">THE TWIST — GRAVITY AUTO-FLIPS</div>
+      <div class="goal">Mine the six glowing <b>sunshards</b>, three on each island, and carry them to the beacon at the Lowland camp. Every flip drops you on the other island's ceiling — or its floor.</div>
+      <div class="legend">
+        <span><b>W A S D</b> move</span>
+        <span><b>SPACE</b> jump</span>
+        <span><b>MOUSE</b> look</span>
+        <span><b>LEFT CLICK</b> mine</span>
+        <span><b>RIGHT CLICK</b> place</span>
+        <span><b>1 – 5</b> pick block</span>
+        <span><b>R</b> restart run</span>
+        <span><b>FLIP</b> automatic</span>
+        <span><b>3 HEARTS</b> the void takes one</span>
+      </div>
+      <div class="cta">CLICK TO FALL IN</div>
+      <div class="hintline">BUILD A ROOF — IT BECOMES A FLOOR WHEN GRAVITY TURNS OVER</div>
+    </div>
+  </section>
+
+  <section id="end" class="overlay">
+    <div class="sheet"></div>
+    <div class="inner">
+      <div class="kicker" id="endKicker">RUN OVER</div>
+      <h2 id="endTitle">SKYFALL</h2>
+      <div class="scorebig"><small>FINAL SCORE</small><span id="endScore">0</span></div>
+      <div class="breakdown" id="endBreakdown"></div>
+      <div class="restart">PRESS <b>R</b> TO RUN IT AGAIN</div>
+    </div>
+  </section>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./js/game.js"></script>
+</body>
+</html>
